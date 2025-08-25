@@ -1,0 +1,288 @@
+!DOCTYPE html
+html lang=en
+head
+meta charset=UTF-8 
+meta name=viewport content=width=device-width, initial-scale=1 
+titleMaveli The Problem Solvertitle
+style
+  html, body {
+    margin 0; padding 0; overflow hidden; background #def7f7;
+    font-family Segoe UI, Tahoma, Geneva, Verdana, sans-serif;
+    user-select none;
+  }
+  #gameCanvas {
+    background linear-gradient(to bottom, #a1dffb, #5cb3f2);
+    display block;
+    margin 0 auto;
+    border 3px solid #31708e;
+    box-shadow 0 0 15px rgba(0,0,0,0.3);
+  }
+  #scoreboard {
+    position fixed;
+    top 10px;
+    left 50%;
+    transform translateX(-50%);
+    background rgba(49, 112, 142, 0.8);
+    color #fff;
+    padding 6px 15px;
+    border-radius 12px;
+    font-weight 700;
+    font-size 20px;
+    box-shadow 0 0 10px #214d67;
+    z-index 100;
+  }
+style
+head
+body
+div id=scoreboardScore 0div
+canvas id=gameCanvas width=800 height=600canvas
+
+script
+ Maveli The Problem Solver
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const scoreboard = document.getElementById('scoreboard');
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+ King Maveli character
+const maveli = {
+  x WIDTH  2,
+  y HEIGHT  2,
+  size 32,
+  speed 4,
+  color '#7f462c',
+  moveX 0,
+  moveY 0,
+};
+
+ Problems data and spawn logic
+const problemTypes = [
+  { name 'Minor Dispute', color '#ffcc00', points 1, lifespan 6000 },
+  { name 'Food Shortage', color '#ff6600', points 3, lifespan 4000 },
+  { name 'Flood Crisis', color '#0066cc', points 5, lifespan 2000 },
+];
+
+let problems = [];
+
+let score = 0;
+let startTime = null;
+let spawnInterval = 3000;  initial spawn interval ms
+let lastSpawnTime = 0;
+
+ Controls state
+const keysDown = {};
+
+ Load Maveli face emoji for fun small graphic
+const maveliFace = new Image();
+maveliFace.src = 'httpstwemoji.maxcdn.comvlatestsvg1f451.svg';  Crown emoji for King Maveli style
+
+ Utility function - distance between two points
+function dist(x1, y1, x2, y2) {
+  return Math.sqrt((x1 - x2)2 + (y1 - y2)2);
+}
+
+ Collision detection between point and circle with radius
+function isColliding(px, py, cx, cy, radius) {
+  return dist(px, py, cx, cy)  radius;
+}
+
+ Game Over state
+let gameOver = false;
+
+ Spawn new problem with balanced position and lifespan values per type
+function spawnProblem() {
+  const now = performance.now();
+
+   Increasing difficulty spawn interval reduces as game time increases
+  const elapsedSec = ((now - startTime)  0)  1000;
+  spawnInterval = Math.max(800, 3000 - elapsedSec  50);
+
+  if (now - lastSpawnTime  spawnInterval) return;
+
+  lastSpawnTime = now;
+
+   Choose problem type, weighted by inverse lifespan (harder problems spawn less)
+   Higher point = shorter lifespan so spawned less often
+  let totalWeight = 0;
+  problemTypes.forEach(pt = totalWeight += 1  pt.lifespan);
+
+  let r = Math.random()  totalWeight;
+  let selectedType = problemTypes[0];
+  for (let pt of problemTypes) {
+    r -= 1  pt.lifespan;
+    if (r = 0) {
+      selectedType = pt;
+      break;
+    }
+  }
+
+   Random position but not too close to edges or Maveli's current position
+  let x, y;
+  do {
+    x = 32 + Math.random()  (WIDTH - 64);
+    y = 32 + Math.random()  (HEIGHT - 64);
+  } while (dist(x, y, maveli.x, maveli.y)  100);
+
+   Create problem object
+  problems.push({
+    x,
+    y,
+    type selectedType,
+    spawnTime now,
+    lifespan selectedType.lifespan,
+    radius 24,
+  });
+}
+
+ Update problems, remove expired ones
+function updateProblems(now) {
+  problems = problems.filter(p = {
+    if ((now - p.spawnTime)  p.lifespan) {
+       Problem missed, no score, just remove
+      return false;
+    }
+    return true;
+  });
+}
+
+ Update Movement & Position
+function updateMaveli() {
+  maveli.x += maveli.moveX  maveli.speed;
+  maveli.y += maveli.moveY  maveli.speed;
+
+   Boundary clamp
+  maveli.x = Math.min(WIDTH - maveli.size  2, Math.max(maveli.size  2, maveli.x));
+  maveli.y = Math.min(HEIGHT - maveli.size  2, Math.max(maveli.size  2, maveli.y));
+}
+
+ Check collisions between Maveli and problems to score
+function checkCollisions() {
+  for (let i = 0; i  problems.length; i++) {
+    const p = problems[i];
+    if (dist(maveli.x, maveli.y, p.x, p.y)  (maveli.size  2 + p.radius)) {
+       Score points and remove problem
+      score += p.type.points;
+      problems.splice(i, 1);
+      i--;
+      updateScoreboard();
+       Small visualaudio effect could be added here
+    }
+  }
+}
+
+ Display score on screen
+function updateScoreboard() {
+  scoreboard.textContent = `Score ${score}`;
+}
+
+ Draw King Maveli
+function drawMaveli() {
+   Draw circle base
+  ctx.fillStyle = maveli.color;
+  ctx.beginPath();
+  ctx.arc(maveli.x, maveli.y, maveli.size  2, 0, Math.PI  2);
+  ctx.fill();
+
+   Draw the crown (emoji)
+  ctx.drawImage(maveliFace, maveli.x - 14, maveli.y - 20, 28, 28);
+}
+
+ Draw a problem circle with type color and point label + timer arc
+function drawProblem(p, now) {
+   Timer arc
+  const elapsed = now - p.spawnTime;
+  const ratio = Math.max(0, 1 - elapsed  p.lifespan);
+
+   Circle color base
+  ctx.fillStyle = p.type.color;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius, 0, Math.PI  2);
+  ctx.fill();
+
+   Draw points number at center
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 18px Arial';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(p.type.points, p.x, p.y);
+
+   Draw timer arc on top in white
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(
+    p.x,
+    p.y,
+    p.radius + 6,
+    -Math.PI  2,
+    -Math.PI  2 + ratio  2  Math.PI,
+    false
+  );
+  ctx.stroke();
+}
+
+ Clear canvas each frame
+function clearCanvas() {
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+}
+
+ Game loop
+function gameLoop(timestamp) {
+  if (!startTime) startTime = timestamp;
+
+  clearCanvas();
+
+  spawnProblem();
+  updateProblems(timestamp);
+  updateMaveli();
+  checkCollisions();
+
+  drawMaveli();
+  problems.forEach(p = drawProblem(p, timestamp));
+
+   Difficulty  spawn update in spawnProblem()
+
+  if (!gameOver) {
+    requestAnimationFrame(gameLoop);
+  }
+}
+
+ Controls event listeners for movement
+window.addEventListener('keydown', (e) = {
+  keysDown[e.key] = true;
+  updateMovement();
+});
+
+window.addEventListener('keyup', (e) = {
+  delete keysDown[e.key];
+  updateMovement();
+});
+
+function updateMovement() {
+   Reset movement vector
+  maveli.moveX = 0;
+  maveli.moveY = 0;
+
+  if (keysDown['ArrowUp']  keysDown['w']  keysDown['W']) maveli.moveY = -1;
+  if (keysDown['ArrowDown']  keysDown['s']  keysDown['S']) maveli.moveY = 1;
+  if (keysDown['ArrowLeft']  keysDown['a']  keysDown['A']) maveli.moveX = -1;
+  if (keysDown['ArrowRight']  keysDown['d']  keysDown['D']) maveli.moveX = 1;
+
+   Normalize diagonal speed
+  if (maveli.moveX !== 0 && maveli.moveY !== 0) {
+    maveli.moveX = Math.SQRT1_2;
+    maveli.moveY = Math.SQRT1_2;
+  }
+}
+
+ Start the game loop
+maveliFace.onload = () = {
+  requestAnimationFrame(gameLoop);
+};
+script
+body
+html

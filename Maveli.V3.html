@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maveli's Onam: The Return of Prosperity</title>
+<style>
+  html, body { 
+    margin: 0; padding: 0; 
+    background: linear-gradient(135deg, #1a237e, #3949ab, #7e57c2); 
+    font-family: 'Georgia', serif; 
+    overflow: hidden;
+  }
+  #game { width: 100vw; height: 100vh; display: block; }
+  
+  .hud {
+    position: fixed; top: 15px; left: 50%; transform: translateX(-50%);
+    background: linear-gradient(45deg, #ff6f00, #ffb300); 
+    color: #fff; padding: 12px 20px; border-radius: 25px;
+    font-weight: bold; letter-spacing: 0.5px; 
+    box-shadow: 0 4px 20px rgba(255,140,0,0.4); z-index: 100;
+    border: 3px solid #fff;
+  }
+  
+  .game-menu {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: linear-gradient(135deg, #ff6f00, #ff8f00); 
+    padding: 40px; border-radius: 20px; text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3); z-index: 200;
+    color: white; border: 4px solid #ffd700;
+  }
+  
+  .menu-title { font-size: 28px; margin-bottom: 20px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+  .menu-subtitle { font-size: 16px; margin-bottom: 30px; opacity: 0.9; }
+  
+  button {
+    background: linear-gradient(45deg, #4caf50, #8bc34a);
+    color: white; border: none; padding: 15px 30px; margin: 10px;
+    border-radius: 25px; font-size: 16px; font-weight: bold;
+    cursor: pointer; box-shadow: 0 4px 15px rgba(76,175,80,0.3);
+    border: 2px solid #fff; transition: all 0.3s ease;
+  }
+  
+  button:hover {
+    transform: translateY(-2px); box-shadow: 0 6px 20px rgba(76,175,80,0.4);
+  }
+  
+  .dialog-box {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(255,255,255,0.95); color: #333; padding: 20px 30px;
+    border-radius: 15px; max-width: 80%; text-align: center;
+    box-shadow: 0 5px 20px rgba(0,0,0,0.3); z-index: 150;
+    border: 3px solid #ff6f00;
+  }
+  
+  .prosperity-bar {
+    position: fixed; top: 80px; right: 20px;
+    width: 200px; height: 20px; background: rgba(0,0,0,0.3);
+    border-radius: 10px; border: 2px solid #fff; z-index: 100;
+  }
+  
+  .prosperity-fill {
+    height: 100%; background: linear-gradient(90deg, #4caf50, #8bc34a);
+    border-radius: 8px; transition: width 0.5s ease;
+  }
+  
+  .mini-game-container {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: rgba(255,255,255,0.95); padding: 30px; border-radius: 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.4); z-index: 180;
+    border: 4px solid #ff6f00; text-align: center;
+  }
+
+  .interaction-hint {
+    position: fixed; top: 120px; left: 50%; transform: translateX(-50%);
+    background: rgba(76,175,80,0.9); color: white; padding: 8px 16px;
+    border-radius: 15px; font-size: 14px; font-weight: bold;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.3); z-index: 100;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="hud" id="hud">
+  🏆 Prosperity: <span id="prosperity">50</span>% • 😊 Happiness: <span id="happiness">50</span>% • 🎭 Festival Day: <span id="day">1</span>
+</div>
+
+<div class="prosperity-bar">
+  <div class="prosperity-fill" id="prosperity-fill" style="width: 50%"></div>
+</div>
+
+<div class="interaction-hint" id="interaction-hint">
+  Press SPACE to interact
+</div>
+
+<div id="game"></div>
+
+<!-- Main Menu -->
+<div class="game-menu" id="main-menu">
+  <div class="menu-title">🎭 Maveli's Onam 🎭</div>
+  <div class="menu-subtitle">The Return of Prosperity</div>
+  <p style="font-size: 14px; margin: 20px 0;">Help King Mahabali ensure everyone celebrates Onam with joy, equality, and prosperity!</p>
+  <button onclick="startGame()">🚀 Begin Festival</button>
+  <button onclick="showInstructions()">📖 How to Play</button>
+</div>
+
+<!-- Instructions -->
+<div class="game-menu" id="instructions" style="display: none;">
+  <div class="menu-title">📖 How to Play</div>
+  <div style="text-align: left; font-size: 14px; line-height: 1.6;">
+    <p><strong>🎯 Objective:</strong> As Maveli, ensure all villagers celebrate Onam with prosperity and happiness!</p>
+    <p><strong>🎮 Controls:</strong></p>
+    <ul>
+      <li>WASD or Arrow keys to move slowly around the village</li>
+      <li>Space bar to interact with villagers and objects</li>
+      <li>Enter to progress through dialogs</li>
+    </ul>
+    <p><strong>🎪 Activities:</strong></p>
+    <ul>
+      <li>Solve villagers' problems and disputes</li>
+      <li>Play mini-games: Pookalam, Boat Race, Cooking</li>
+      <li>Distribute resources fairly among all communities</li>
+      <li>Maintain the spirit of equality and joy</li>
+    </ul>
+    <p><strong>💡 Tips:</strong></p>
+    <ul>
+      <li>Move slowly to explore all areas carefully</li>
+      <li>Look for villagers with problem icons above them</li>
+      <li>Get close to villagers to see interaction prompt</li>
+    </ul>
+  </div>
+  <button onclick="backToMenu()">🔙 Back to Menu</button>
+</div>
+
+<!-- Dialog Box -->
+<div class="dialog-box" id="dialog" style="display: none;">
+  <div id="dialog-text"></div>
+  <div style="margin-top: 15px;">
+    <button onclick="progressDialog()">Continue</button>
+  </div>
+</div>
+
+<!-- Mini-game Container -->
+<div class="mini-game-container" id="mini-game" style="display: none;">
+  <div id="mini-game-content"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.90.0/phaser.min.js"></script>
+
+<script>
+/* global Phaser, document */
+
+// Game State
+let gameState = {
+  prosperity: 50,
+  happiness: 50,
+  day: 1,
+  currentDialog: 0,
+  dialogSequence: [],
+  gameStarted: false,
+  currentMiniGame: null,
+  villagerProblems: [
+    { id: 1, type: 'food', solved: false, x: 300, y: 300 },
+    { id: 2, type: 'dispute', solved: false, x: 600, y: 200 },
+    { id: 3, type: 'festival', solved: false, x: 900, y: 400 }
+  ]
+};
+
+// Villager data
+const VILLAGER_PROBLEMS = {
+  food: {
+    dialog: ["A family doesn't have enough ingredients for Onasadya!", "Can you help them prepare the traditional feast?"],
+    solution: "cooking",
+    reward: { prosperity: 15, happiness: 10 }
+  },
+  dispute: {
+    dialog: ["Two neighbors are arguing about pookalam placement!", "Your wisdom is needed to resolve this peacefully."],
+    solution: "dialog",
+    reward: { prosperity: 10, happiness: 15 }
+  },
+  festival: {
+    dialog: ["The children want to learn about Onam traditions!", "Will you teach them through festive activities?"],
+    solution: "pookalam",
+    reward: { prosperity: 5, happiness: 20 }
+  }
+};
+
+// Mini-games
+const MINI_GAMES = {
+  cooking: {
+    name: "Onasadya Cooking Challenge",
+    description: "Match the ingredients to prepare traditional dishes!",
+    ingredients: ["Rice", "Sambar", "Dal", "Pickle", "Papadam", "Payasam"],
+    score: 0
+  },
+  pookalam: {
+    name: "Pookalam Design Contest",
+    description: "Create beautiful floral patterns!",
+    colors: ["🟡", "🔴", "🟠", "🟢", "🟣", "🔵"],
+    pattern: []
+  }
+};
+
+class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+    this.player = null;
+    this.villagers = [];
+    this.keys = null;
+    this.interactionZone = null;
+    this.nearVillager = null;
+    this.moveSpeed = 80; // Reduced from 200 to 80 for slower movement
+    this.smoothMovement = { x: 0, y: 0 }; // For smooth movement
+  }
+
+  create() {
+    // Create beautiful Kerala village background
+    this.createBackground();
+    
+    // Create Maveli (player)
+    this.createPlayer();
+    
+    // Create villagers with problems
+    this.createVillagers();
+    
+    // Input handling
+    this.keys = this.input.keyboard.addKeys({
+      up: 'W', down: 'S', left: 'A', right: 'D',
+      up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT',
+      interact: 'SPACE', progress: 'ENTER'
+    });
+    
+    // Camera setup with slower follow speed
+    this.cameras.main.startFollow(this.player, true, 0.05, 0.05); // Reduced from 0.1 to 0.05
+    this.cameras.main.setBounds(0, 0, 1400, 1000); // Increased map size
+    
+    // Interaction events
+    this.input.keyboard.on('keydown-SPACE', () => this.handleInteraction());
+    this.input.keyboard.on('keydown-ENTER', () => progressDialog());
+  }
+
+  createBackground() {
+    // Village ground - larger area
+    this.add.rectangle(700, 500, 1400, 1000, 0x4a7c59);
+    
+    // Traditional Kerala houses - more spaced out
+    for (let i = 0; i < 6; i++) {
+      const x = 150 + i * 200;
+      const y = 150;
+      
+      // House structure
+      this.add.rectangle(x, y, 80, 60, 0x8b4513);
+      this.add.triangle(x, y-30, x-50, y, x+50, y, x, y-60, 0xd2691e);
+      
+      // Decorative elements
+      this.add.rectangle(x, y+10, 20, 30, 0x654321); // Door
+      this.add.circle(x-20, y-10, 8, 0x87ceeb); // Window
+      this.add.circle(x+20, y-10, 8, 0x87ceeb); // Window
+    }
+    
+    // More houses in second row
+    for (let i = 0; i < 5; i++) {
+      const x = 200 + i * 220;
+      const y = 350;
+      
+      this.add.rectangle(x, y, 80, 60, 0x8b4513);
+      this.add.triangle(x, y-30, x-50, y, x+50, y, x, y-60, 0xd2691e);
+      this.add.rectangle(x, y+10, 20, 30, 0x654321);
+      this.add.circle(x-20, y-10, 8, 0x87ceeb);
+      this.add.circle(x+20, y-10, 8, 0x87ceeb);
+    }
+    
+    // Pookalams around the village - better spaced
+    const pookalaPositions = [
+      {x: 200, y: 600}, {x: 450, y: 580}, {x: 700, y: 620}, {x: 950, y: 590},
+      {x: 300, y: 750}, {x: 600, y: 780}, {x: 900, y: 740},
+      {x: 150, y: 450}, {x: 550, y: 480}, {x: 850, y: 460}
+    ];
+    
+    pookalaPositions.forEach(pos => {
+      this.createPookalam(pos.x, pos.y);
+    });
+    
+    // Temple - better positioned
+    this.add.rectangle(700, 850, 120, 100, 0xdaa520);
+    this.add.triangle(700, 800, 640, 850, 760, 850, 700, 750, 0xff6b35);
+    
+    // River for boat race - repositioned
+    this.add.rectangle(1200, 500, 120, 600, 0x4682b4);
+    
+    // Festival banners - more spread out
+    for (let i = 0; i < 8; i++) {
+      const x = 100 + i * 160;
+      this.add.rectangle(x, 50, 60, 20, 0xff6b35);
+      this.add.text(x, 50, "ONAM", { fontSize: '12px', color: '#fff' }).setOrigin(0.5);
+    }
+    
+    // Add walking paths (visual guides)
+    this.createWalkingPaths();
+  }
+
+  createWalkingPaths() {
+    const graphics = this.add.graphics();
+    graphics.lineStyle(3, 0x8b7355, 0.3);
+    
+    // Main path through village
+    graphics.beginPath();
+    graphics.moveTo(50, 500);
+    graphics.lineTo(1350, 500);
+    graphics.strokePath();
+    
+    // Cross paths
+    graphics.beginPath();
+    graphics.moveTo(300, 100);
+    graphics.lineTo(300, 900);
+    graphics.strokePath();
+    
+    graphics.beginPath();
+    graphics.moveTo(700, 100);
+    graphics.lineTo(700, 900);
+    graphics.strokePath();
+    
+    graphics.beginPath();
+    graphics.moveTo(1100, 100);
+    graphics.lineTo(1100, 900);
+    graphics.strokePath();
+  }
+
+  createPookalam(x, y) {
+    // Multi-layered pookalam
+    const colors = [0xffd700, 0xff6b35, 0xff1744, 0x9c27b0, 0x3f51b5];
+    for (let i = 0; i < 5; i++) {
+      this.add.circle(x, y, 35 - i * 6, colors[i]).setAlpha(0.8);
+    }
+    
+    // Decorative petals
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2;
+      const px = x + Math.cos(angle) * 28;
+      const py = y + Math.sin(angle) * 28;
+      this.add.circle(px, py, 8, 0xffeb3b).setAlpha(0.9);
+    }
+  }
+
+  createPlayer() {
+    // King Mahabali sprite
+    const graphics = this.add.graphics();
+    
+    // Body
+    graphics.fillStyle(0x8b4513);
+    graphics.fillCircle(0, 0, 25);
+    
+    // Crown
+    graphics.fillStyle(0xffd700);
+    graphics.fillTriangle(-15, -20, 15, -20, 0, -35);
+    graphics.fillCircle(-10, -18, 3, 0xff0000);
+    graphics.fillCircle(10, -18, 3, 0x0000ff);
+    graphics.fillCircle(0, -18, 3, 0x00ff00);
+    
+    // Face details
+    graphics.fillStyle(0xd2691e);
+    graphics.fillCircle(0, -5, 18);
+    
+    // Mustache
+    graphics.fillStyle(0x000000);
+    graphics.fillEllipse(-8, 2, 12, 4);
+    graphics.fillEllipse(8, 2, 12, 4);
+    
+    // Royal ornament
+    graphics.fillStyle(0xffd700);
+    graphics.fillCircle(0, 10, 6);
+    
+    graphics.generateTexture('maveli', 50, 70);
+    graphics.destroy();
+    
+    // Start player at center-left of map for better navigation
+    this.player = this.matter.add.sprite(150, 500, 'maveli');
+    this.player.setCircle(25);
+    this.player.setFixedRotation();
+    this.player.setFrictionAir(0.15); // Increased friction for better control
+  }
+
+  createVillagers() {
+    gameState.villagerProblems.forEach(problem => {
+      if (!problem.solved) {
+        const villager = this.createVillagerSprite(problem.x, problem.y, problem.type);
+        villager.problemData = problem;
+        this.villagers.push(villager);
+      }
+    });
+  }
+
+  createVillagerSprite(x, y, type) {
+    const graphics = this.add.graphics();
+    
+    // Different villager types
+    const colors = {
+      food: 0xff7043,
+      dispute: 0xe91e63,
+      festival: 0x4caf50
+    };
+    
+    const icons = {
+      food: "🍛",
+      dispute: "⚡",
+      festival: "🎭"
+    };
+    
+    // Villager body
+    graphics.fillStyle(colors[type]);
+    graphics.fillCircle(0, 0, 22); // Slightly larger for better visibility
+    
+    // Simple face
+    graphics.fillStyle(0xfdbcb4);
+    graphics.fillCircle(0, -3, 16);
+    
+    // Traditional dress
+    graphics.fillStyle(0xffffff);
+    graphics.fillRect(-18, 8, 36, 28);
+    
+    const texKey = 'villager_' + type;
+    graphics.generateTexture(texKey, 44, 56);
+    graphics.destroy();
+    
+    const sprite = this.add.sprite(x, y, texKey);
+    
+    // Add problem indicator - larger and more visible
+    const problemIcon = this.add.text(x, y - 50, icons[type], { fontSize: '28px' }).setOrigin(0.5);
+    
+    // Add interaction radius indicator (subtle circle)
+    const interactionCircle = this.add.circle(x, y, 80, 0xffff00, 0.1);
+    
+    // Pulsing animation
+    this.tweens.add({
+      targets: [sprite, problemIcon],
+      scaleX: 1.1,
+      scaleY: 1.1,
+      duration: 1500,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+    
+    // Store references for cleanup
+    sprite.problemIcon = problemIcon;
+    sprite.interactionCircle = interactionCircle;
+    
+    return sprite;
+  }
+
+  update() {
+    if (!gameState.gameStarted) return;
+    
+    // Smooth player movement with reduced speed
+    const inputVector = new Phaser.Math.Vector2(0, 0);
+    
+    if (this.keys.left.isDown || this.keys.left2.isDown) inputVector.x = -1;
+    if (this.keys.right.isDown || this.keys.right2.isDown) inputVector.x = 1;
+    if (this.keys.up.isDown || this.keys.up2.isDown) inputVector.y = -1;
+    if (this.keys.down.isDown || this.keys.down2.isDown) inputVector.y = 1;
+    
+    // Normalize diagonal movement
+    if (inputVector.length() > 0) {
+      inputVector.normalize();
+      
+      // Apply smooth movement
+      this.smoothMovement.x = Phaser.Math.Linear(this.smoothMovement.x, inputVector.x * this.moveSpeed, 0.1);
+      this.smoothMovement.y = Phaser.Math.Linear(this.smoothMovement.y, inputVector.y * this.moveSpeed, 0.1);
+    } else {
+      // Gradually stop when no input
+      this.smoothMovement.x = Phaser.Math.Linear(this.smoothMovement.x, 0, 0.15);
+      this.smoothMovement.y = Phaser.Math.Linear(this.smoothMovement.y, 0, 0.15);
+    }
+    
+    this.player.setVelocity(this.smoothMovement.x, this.smoothMovement.y);
+    
+    // Add subtle walking animation
+    if (Math.abs(this.smoothMovement.x) > 5 || Math.abs(this.smoothMovement.y) > 5) {
+      const walkScale = 1 + Math.sin(this.time.now * 0.01) * 0.05;
+      this.player.setScale(walkScale);
+      
+      // Slight rotation based on movement direction
+      if (this.smoothMovement.x !== 0) {
+        this.player.rotation = Math.sign(this.smoothMovement.x) * 0.1;
+      } else {
+        this.player.rotation = Phaser.Math.Linear(this.player.rotation, 0, 0.1);
+      }
+    } else {
+      this.player.setScale(1);
+      this.player.rotation = Phaser.Math.Linear(this.player.rotation, 0, 0.1);
+    }
+    
+    // Check for villager interactions
+    this.checkVillagerProximity();
+    
+    // Update HUD
+    this.updateHUD();
+  }
+
+  checkVillagerProximity() {
+    this.nearVillager = null;
+    const interactionHint = document.getElementById('interaction-hint');
+    
+    this.villagers.forEach(villager => {
+      const distance = Phaser.Math.Distance.Between(
+        this.player.x, this.player.y,
+        villager.x, villager.y
+      );
+      
+      if (distance < 90) { // Increased interaction distance
+        this.nearVillager = villager;
+        villager.setTint(0xffff88); // Softer highlight
+        villager.setScale(1.1);
+        
+        // Show interaction hint
+        interactionHint.style.display = 'block';
+        
+        // Pulse the interaction circle
+        villager.interactionCircle.setAlpha(0.2);
+      } else {
+        villager.clearTint();
+        villager.setScale(1.0);
+        villager.interactionCircle.setAlpha(0.1);
+      }
+    });
+    
+    if (!this.nearVillager) {
+      interactionHint.style.display = 'none';
+    }
+  }
+
+  handleInteraction() {
+    if (this.nearVillager) {
+      const problemData = this.nearVillager.problemData;
+      const problemInfo = VILLAGER_PROBLEMS[problemData.type];
+      
+      gameState.dialogSequence = problemInfo.dialog;
+      gameState.currentDialog = 0;
+      gameState.currentProblem = problemData;
+      
+      // Hide interaction hint during dialog
+      document.getElementById('interaction-hint').style.display = 'none';
+      
+      showDialog(gameState.dialogSequence[0]);
+    }
+  }
+
+  updateHUD() {
+    document.getElementById('prosperity').textContent = Math.max(0, Math.min(100, gameState.prosperity));
+    document.getElementById('happiness').textContent = Math.max(0, Math.min(100, gameState.happiness));
+    document.getElementById('day').textContent = gameState.day;
+    
+    const prosperityFill = document.getElementById('prosperity-fill');
+    prosperityFill.style.width = `${Math.max(0, Math.min(100, gameState.prosperity))}%`;
+  }
+}
+
+// Game initialization
+let game;
+
+function startGame() {
+  document.getElementById('main-menu').style.display = 'none';
+  document.getElementById('hud').style.display = 'block';
+  
+  gameState.gameStarted = true;
+  
+  if (!game) {
+    const config = {
+      type: Phaser.AUTO,
+      width: 1200,
+      height: 800,
+      parent: 'game',
+      backgroundColor: '#87ceeb',
+      physics: {
+        default: 'matter',
+        matter: { gravity: { y: 0 }, enableSleeping: false }
+      },
+      scene: [GameScene]
+    };
+    
+    game = new Phaser.Game(config);
+  }
+  
+  // Welcome message
+  setTimeout(() => {
+    showDialog("Welcome back, beloved King Mahabali! The people of Kerala await your guidance during this blessed Onam festival. Move slowly through the village and help them celebrate with joy and prosperity!");
+  }, 1000);
+}
+
+function showInstructions() {
+  document.getElementById('main-menu').style.display = 'none';
+  document.getElementById('instructions').style.display = 'block';
+}
+
+function backToMenu() {
+  document.getElementById('instructions').style.display = 'none';
+  document.getElementById('main-menu').style.display = 'block';
+}
+
+function showDialog(text) {
+  document.getElementById('dialog-text').textContent = text;
+  document.getElementById('dialog').style.display = 'block';
+}
+
+function hideDialog() {
+  document.getElementById('dialog').style.display = 'none';
+}
+
+function progressDialog() {
+  gameState.currentDialog++;
+  
+  if (gameState.currentDialog < gameState.dialogSequence.length) {
+    showDialog(gameState.dialogSequence[gameState.currentDialog]);
+  } else {
+    hideDialog();
+    
+    // Start mini-game if there's a current problem
+    if (gameState.currentProblem) {
+      const problemInfo = VILLAGER_PROBLEMS[gameState.currentProblem.type];
+      startMiniGame(problemInfo.solution);
+    }
+  }
+}
+
+function startMiniGame(gameType) {
+  gameState.currentMiniGame = gameType;
+  
+  if (gameType === 'cooking') {
+    startCookingGame();
+  } else if (gameType === 'pookalam') {
+    startPookalaGame();
+  } else if (gameType === 'dialog') {
+    solveProblemDirectly();
+  }
+}
+
+function startCookingGame() {
+  const miniGameDiv = document.getElementById('mini-game');
+  const contentDiv = document.getElementById('mini-game-content');
+  
+  contentDiv.innerHTML = `
+    <h3>🍛 Onasadya Cooking Challenge</h3>
+    <p>Help arrange the traditional feast items in the correct order!</p>
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 20px 0;">
+      ${MINI_GAMES.cooking.ingredients.map((ingredient, i) => 
+        `<button onclick="selectIngredient(${i})" style="padding: 10px; font-size: 14px;">${ingredient}</button>`
+      ).join('')}
+    </div>
+    <div id="cooking-result" style="margin: 20px 0; font-weight: bold;"></div>
+    <button onclick="completeCookingGame()">🍽️ Serve the Feast!</button>
+  `;
+  
+  miniGameDiv.style.display = 'block';
+  MINI_GAMES.cooking.score = 0;
+}
+
+function selectIngredient(index) {
+  MINI_GAMES.cooking.score++;
+  document.getElementById('cooking-result').textContent = 
+    `Selected: ${MINI_GAMES.cooking.ingredients[index]} (${MINI_GAMES.cooking.score}/6 items)`;
+}
+
+function completeCookingGame() {
+  const success = MINI_GAMES.cooking.score >= 4;
+  const reward = VILLAGER_PROBLEMS[gameState.currentProblem.type].reward;
+  
+  if (success) {
+    gameState.prosperity += reward.prosperity;
+    gameState.happiness += reward.happiness;
+    
+    showDialog("Excellent! The family is delighted with the beautiful Onasadya feast. Your kindness brings prosperity to all!");
+  } else {
+    gameState.prosperity += Math.floor(reward.prosperity / 2);
+    gameState.happiness += Math.floor(reward.happiness / 2);
+    
+    showDialog("Good effort! The family appreciates your help, though the feast could be improved. Every act of kindness matters!");
+  }
+  
+  completeProblem();
+}
+
+function startPookalaGame() {
+  const miniGameDiv = document.getElementById('mini-game');
+  const contentDiv = document.getElementById('mini-game-content');
+  
+  contentDiv.innerHTML = `
+    <h3>🌺 Pookalam Design Contest</h3>
+    <p>Create a beautiful floral pattern! Click colors to design your pookalam.</p>
+    <div style="margin: 20px 0;">
+      ${MINI_GAMES.pookalam.colors.map((color, i) => 
+        `<button onclick="addColor('${color}')" style="padding: 15px; font-size: 20px; margin: 5px;">${color}</button>`
+      ).join('')}
+    </div>
+    <div id="pookalam-pattern" style="font-size: 24px; margin: 20px 0; min-height: 50px; border: 2px dashed #ccc; padding: 20px;"></div>
+    <button onclick="completePookalaGame()">🎨 Complete Design!</button>
+  `;
+  
+  miniGameDiv.style.display = 'block';
+  MINI_GAMES.pookalam.pattern = [];
+}
+
+function addColor(color) {
+  MINI_GAMES.pookalam.pattern.push(color);
+  document.getElementById('pookalam-pattern').textContent = MINI_GAMES.pookalam.pattern.join(' ');
+}
+
+function completePookalaGame() {
+  const success = MINI_GAMES.pookalam.pattern.length >= 5;
+  const reward = VILLAGER_PROBLEMS[gameState.currentProblem.type].reward;
+  
+  if (success) {
+    gameState.prosperity += reward.prosperity;
+    gameState.happiness += reward.happiness;
+    
+    showDialog("Magnificent! Your pookalam brings joy and teaches the children the beauty of Onam traditions!");
+  } else {
+    gameState.prosperity += Math.floor(reward.prosperity / 2);
+    gameState.happiness += Math.floor(reward.happiness / 2);
+    
+    showDialog("A lovely attempt! The children learned something new about our beautiful festival traditions.");
+  }
+  
+  completeProblem();
+}
+
+function solveProblemDirectly() {
+  const reward = VILLAGER_PROBLEMS[gameState.currentProblem.type].reward;
+  
+  gameState.prosperity += reward.prosperity;
+  gameState.happiness += reward.happiness;
+  
+  showDialog("Your wise words have resolved the dispute peacefully. Harmony is restored to the village!");
+  
+  setTimeout(() => {
+    completeProblem();
+  }, 2000);
+}
+
+function completeProblem() {
+  // Mark problem as solved
+  gameState.currentProblem.solved = true;
+  
+  // Remove villager from scene
+  const scene = game.scene.getScene('GameScene');
+  const villagerIndex = scene.villagers.findIndex(v => v.problemData.id === gameState.currentProblem.id);
+  if (villagerIndex !== -1) {
+    const villager = scene.villagers[villagerIndex];
+    villager.destroy();
+    villager.problemIcon.destroy();
+    villager.interactionCircle.destroy();
+    scene.villagers.splice(villagerIndex, 1);
+  }
+  
+  // Hide mini-game
+  document.getElementById('mini-game').style.display = 'none';
+  
+  // Check for game completion
+  checkGameCompletion();
+  
+  // Reset current problem
+  gameState.currentProblem = null;
+}
+
+function checkGameCompletion() {
+  const allSolved = gameState.villagerProblems.every(p => p.solved);
+  
+  if (allSolved) {
+    setTimeout(() => {
+      showDialog("🎉 Congratulations, King Mahabali! You have brought prosperity and joy to all the people. The spirit of Onam - equality, unity, and happiness - shines bright in your kingdom!");
+      
+      setTimeout(() => {
+        gameState.day++;
+        if (gameState.day <= 3) {
+          // Generate new problems for next day
+          generateNewProblems();
+          showDialog(`Day ${gameState.day} of Onam festivities begins! New celebrations and challenges await your guidance. Take your time to explore the village carefully.`);
+        } else {
+          showDialog("🏆 The 10-day Onam festival is complete! Your kingdom prospers with eternal happiness. Maveli's legacy lives on!");
+        }
+      }, 4000);
+    }, 1000);
+  }
+}
+
+function generateNewProblems() {
+  // Ensure problems are well-spaced across the larger map
+  const newProblems = [
+    { id: gameState.day * 10 + 1, type: 'food', solved: false, x: 200 + Math.random() * 300, y: 250 + Math.random() * 200 },
+    { id: gameState.day * 10 + 2, type: 'dispute', solved: false, x: 600 + Math.random() * 300, y: 200 + Math.random() * 300 },
+    { id: gameState.day * 10 + 3, type: 'festival', solved: false, x: 900 + Math.random() * 200, y: 300 + Math.random() * 250 }
+  ];
+  
+  gameState.villagerProblems = newProblems;
+  
+  // Recreate villagers in scene
+  const scene = game.scene.getScene('GameScene');
+  scene.createVillagers();
+}
+
+// Initialize the game when page loads
+window.addEventListener('load', () => {
+  console.log("Maveli's Onam: The Return of Prosperity - Game Loaded! Navigate slowly to explore the beautiful village.");
+});
+</script>
+
+</body>
+</html>

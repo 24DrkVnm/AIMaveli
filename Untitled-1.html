@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maveli: Festival Grounds</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b1b2b; font-family: system-ui, Segoe UI, Roboto, Arial, sans-serif; }
+  #game { width: 100vw; height: 100vh; display: block; }
+  .overlay {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,0.35); color: #fff; padding: 8px 14px; border-radius: 10px;
+    font-weight: 700; letter-spacing: 0.4px; box-shadow: 0 2px 12px rgba(0,0,0,0.35); z-index: 10;
+  }
+  .overlay small { font-weight: 500; opacity: 0.9; }
+</style>
+</head>
+<body>
+<div class="overlay" id="hud">
+  Score: <span id="score">0</span> • Chain: <span id="chain">x1.0</span> • Dash: <span id="dash">Ready</span> • Tier: <span id="tier">1</span>
+  <small> | WASD/Arrows move • Space dash • M toggles screen shake • V toggles zoom bursts</small>
+</div>
+<div id="game"></div>
+
+<!-- Phaser 3 (CDN) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/phaser/3.90.0/phaser.min.js"></script>
+
+<script>
+/* global Phaser, document */
+(() => {
+  const W = 1280, H = 720;
+
+  // Problem archetypes
+  const PROBLEMS = [
+    { name: 'Minor Dispute', color: 0xffcc33, points: 10, lifespan: 6000 },
+    { name: 'Food Shortage', color: 0xff7a33, points: 30, lifespan: 4000 },
+    { name: 'Flood Crisis',  color: 0x3388ff, points: 60, lifespan: 2500 }
+  ];
+
+  // Difficulty and scoring
+  const MIN_SPAWN_MS = 600;
+  const MAX_SPAWN_MS = 2200;
+  const TIER_INTERVAL = 90000; // 90s per festival tier
+  const CHAIN_WINDOW = 3000;   // 3s to keep chain alive
+  const TIMELY_THRESHOLD = 0.2;// 20% lifespan threshold bonus
+
+  // Player movement
+  const BASE_SPEED = 5.0;
+  const DASH_SPEED = 16;
+  const DASH_COOLDOWN = 1200;  // ms
+  const DASH_TIME = 140;       // ms
+
+  // World features
+  const PROCESSION_INTERVAL = 18000; // ms between processions
+  const PROCESSION_SPEED = 2.0;
+  const MUD_SLOW = 0.6;
+  const CROWD_FAST = 1.25;
+
+  // Camera feel toggles
+  let ENABLE_SHAKE = true;
+  let ENABLE_ZOOMS = true;
+
+  class MainScene extends Phaser.Scene {
+    constructor() {
+      super('main');
+      this.keys = null;
+      this.player = null;
+      this.playerDir = new Phaser.Math.Vector2(0, 0);
+      this.isDashing = false;
+      this.dashCd = 0;
+      this.dashTimeLeft = 0;
+
+      this.score = 0;
+      this.chainMult = 1.0;
+      this.lastSolveTs = 0;
+
+      this.tier = 1;
+      this.startTs = 0;
+      this.lastSpawnTs = 0;
+      this.spawnMs = MAX_SPAWN_MS;
+
+      this.problems = [];
+      this.ui = {};
+
+      this.problemLayer = null;
+      this.fxLayer = null;
+
+      this.speedZones = [];
+      this.processions = [];
+
+      this.solveEmitter = null;
+      this.dashEmitter = null;
+
+      this.compass = null;
+    }
+
+    preload() {
+      // No external assets; generate textures at runtime
+    }
+
+    create() {
+      console.log('Game initialized with width:', W, 'and height:', H);
+      
+      // World and camera
+      this.cameras.main.setBackgroundColor('#0b1b2b');
+      this.cameras.main.setBounds(-W*0.5, -H*0.5, W*2, H*2);
+      this.matter.world.setBounds(-W*0.5, -H*0.5, W*2, H*2);
+
+      // Layers
+      this.bgLayer = this.add.layer();
+      this.problemLayer = this.add.layer();
+      this.fxLayer = this.add.layer();
+      this.uiLayer = this.add.layer();
+
+      // Input
+      this.keys = this.input.keyboard.addKeys({
+        up: 'W', down: 'S', left: 'A', right: 'D',
+        up2: 'UP', down2: 'DOWN', left2: 'LEFT', right2: 'RIGHT',
+        dash: 'SPACE', toggleShake: 'M', toggleZoom: 'V'
+      });
+
+      // Generate textures
+      this.makeGeneratedTextures();
+
+      // Background pookalam
+      this.drawPookalam();
+
+      // Player
+      this.createPlayer();
+
+      // Camera follow
+      this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+
+      // Particle emitters (UPDATED FOR PHASER 3.90+)
+      this.solveEmitter = this.add.particles(0, 0, 'pt', {
+        tint: [0xffffff, 0xfff1b3, 0xffcc33, 0x99d6ff],
+        speed: { min: 40, max: 220 },
+        scale: { start: 1.1, end: 0 },
+        alpha: { start: 0.9, end: 0 },
+        lifespan: { min: 250, max: 650 },
+        emitting: false
+      });
+      this.fxLayer.add(this.solveEmitter);
+
+      this.dashEmitter = this.add.particles(0, 0, 'pt', {
+        tint: [0xffffff, 0xb3ffd9],
+        speed: { min: 40, max: 120 },
+        scale: { start: 0.6, end: 0 },
+        alpha: { start: 0.9, end: 0 },
+        lifespan: { min: 150, max: 300 },
+        emitting: false
+      });
+      this.fxLayer.add(this.dashEmitter);
+
+      // Speed zones
+      this.createSpeedZones();
+
+      // Compass HUD
+      this.compass = this.add.image(0, 0, 'compass');
+      this.compass.setScrollFactor(0);
+      this.compass.setDepth(1000);
+      this.uiLayer.add(this.compass);
+
+      // Timers and difficulty
+      this.startTs = this.time.now;
+      this.lastSpawnTs = 0;
+      this.time.addEvent({ delay: PROCESSION_INTERVAL, loop: true, callback: () => this.spawnProcession() });
+
+      // Toggle keys
+      this.input.keyboard.on('keydown-M', () => { ENABLE_SHAKE = !ENABLE_SHAKE; });
+      this.input.keyboard.on('keydown-V', () => { ENABLE_ZOOMS = !ENABLE_ZOOMS; });
+    }
+
+    makeGeneratedTextures() {
+      // Particle dot
+      this.make.graphics({ x: 0, y: 0, add: false })
+        .fillStyle(0xffffff, 1).fillCircle(8, 8, 8).generateTexture('pt', 16, 16);
+
+      // Player texture (circle + tiny crown)
+      const g = this.make.graphics({ x: 0, y: 0, add: false });
+      const R = 22;
+      g.fillStyle(0x7f462c, 1).fillCircle(R+2, R+2, R);
+      // Crown
+      g.fillStyle(0xffe066, 1);
+      g.fillTriangle(R+2-12, R+2-20, R+2+12, R+2-20, R+2, R+2-2);
+      g.generateTexture('player', (R+2)*2, (R+2)*2);
+
+      // Problem base circle
+      const gp = this.make.graphics({ x: 0, y: 0, add: false });
+      gp.fillStyle(0xffffff, 1).fillCircle(24, 24, 24);
+      gp.lineStyle(4, 0xffffff, 1).strokeCircle(24, 24, 28);
+      gp.generateTexture('problemBase', 56, 56);
+
+      // Compass arrow
+      const gc = this.make.graphics({ x: 0, y: 0, add: false });
+      gc.fillStyle(0xffffff, 1);
+      gc.fillTriangle(0, 20, 16, 0, 32, 20);
+      gc.generateTexture('compass', 32, 22);
+    }
+
+    drawPookalam() {
+      const rt = this.add.renderTexture(0, 0, W*2, H*2).setOrigin(0.5, 0.5);
+      this.bgLayer.add(rt);
+      const g = this.add.graphics().setVisible(false);
+
+      const cx = 0, cy = 0;
+      const rings = [
+        { r: 340, c: 0x11263f },
+        { r: 300, c: 0x12314e },
+        { r: 260, c: 0x153d5d },
+        { r: 220, c: 0x1a4a6d },
+        { r: 180, c: 0x1e577d },
+        { r: 140, c: 0x23628a },
+        { r: 100, c: 0x2a6c94 }
+      ];
+      rings.forEach(r => {
+        g.clear();
+        g.fillStyle(r.c, 1);
+        g.fillCircle(W, H, r.r);
+        rt.draw(g, cx - W, cy - H);
+      });
+
+      // Petals
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2;
+        const px = cx + Math.cos(ang) * 210;
+        const py = cy + Math.sin(ang) * 210;
+        const pet = this.add.graphics().setVisible(false);
+        pet.fillStyle(0xffcc33, 0.18);
+        pet.beginPath();
+        pet.moveTo(W, H);
+        pet.arc(W, H, 220, ang - 0.09, ang + 0.09);
+        pet.closePath();
+        pet.fillPath();
+        rt.draw(pet, px - W, py - H);
+        pet.destroy();
+      }
+
+      g.destroy();
+    }
+
+    createPlayer() {
+      // Use Matter sprite with circular body
+      const spr = this.matter.add.sprite(0, 0, 'player', undefined, {
+        frictionAir: 0.12, friction: 0, frictionStatic: 0, restitution: 0.2
+      });
+      spr.setCircle(22);
+      spr.setFixedRotation();
+      spr.setDepth(10);
+      this.player = spr;
+    }
+
+    createSpeedZones() {
+      // Mud patches (slow)
+      this.speedZones.push({ type: 'mud', rect: new Phaser.Geom.Rectangle(-320, -80, 260, 180) });
+      this.speedZones.push({ type: 'mud', rect: new Phaser.Geom.Rectangle(180, -260, 320, 160) });
+      // Crowd lanes (fast)
+      this.speedZones.push({ type: 'crowd', rect: new Phaser.Geom.Rectangle(-180, 220, 540, 80) });
+
+      // Visualize zones
+      const g = this.add.graphics();
+      g.setDepth(-1);
+      this.speedZones.forEach(z => {
+        if (z.type === 'mud') g.fillStyle(0x2a2a2a, 0.25);
+        else g.fillStyle(0x66ffaa, 0.12);
+        g.fillRect(z.rect.x, z.rect.y, z.rect.width, z.rect.height);
+      });
+      this.bgLayer.add(g);
+    }
+
+    spawnProcession() {
+      // Horizontal bar sweeping across
+      const y = Phaser.Math.Between(-H, H);
+      const width = W * 1.8;
+      const height = 24;
+      const x = -W * 1.0;
+
+      const g = this.add.graphics();
+      g.fillStyle(0xffe066, 0.75);
+      g.fillRect(0, 0, width, height);
+      const texKey = 'proc' + Math.random().toString(36).slice(2);
+      g.generateTexture(texKey, width, height);
+      g.destroy();
+
+      const spr = this.matter.add.sprite(x, y, texKey, undefined, { isStatic: true });
+      spr.setIgnoreGravity(true);
+      spr.setAlpha(0.8);
+      this.processions.push(spr);
+
+      // Animate across
+      this.tweens.add({
+        targets: spr,
+        x: W * 1.0,
+        duration: (width + W * 2) / PROCESSION_SPEED * 10,
+        onComplete: () => {
+          spr.destroy();
+          this.processions = this.processions.filter(p => p !== spr);
+        }
+      });
+    }
+
+    getSpeedMultiplierAt(x, y) {
+      let mult = 1.0;
+      for (const z of this.speedZones) {
+        if (Phaser.Geom.Rectangle.Contains(z.rect, x, y)) {
+          mult *= (z.type === 'mud') ? MUD_SLOW : CROWD_FAST;
+        }
+      }
+      return mult;
+    }
+
+    update(time, delta) {
+      // Update tier
+      const elapsed = time - this.startTs;
+      const targetTier = Math.max(1, Math.floor(elapsed / TIER_INTERVAL) + 1);
+      if (targetTier !== this.tier) {
+        this.tier = targetTier;
+        if (ENABLE_ZOOMS) {
+          this.cameras.main.zoomTo(1.05, 220);
+          this.time.delayedCall(240, () => this.cameras.main.zoomTo(1.0, 260));
+        }
+      }
+
+      // Movement
+      this.updateInputDir();
+      const mult = this.getSpeedMultiplierAt(this.player.x, this.player.y);
+      const speed = (this.isDashing ? DASH_SPEED : BASE_SPEED) * mult;
+
+      // Smooth velocity set (Matter)
+      const vx = this.playerDir.x * speed;
+      const vy = this.playerDir.y * speed;
+      this.player.setVelocity(vx, vy);
+
+      // Dash logic
+      if (this.dashCd > 0) this.dashCd -= delta;
+      if (this.isDashing) {
+        this.dashTimeLeft -= delta;
+        if (this.dashTimeLeft <= 0) this.isDashing = false;
+      }
+      if (Phaser.Input.Keyboard.JustDown(this.keys.dash) && this.dashCd <= 0 && (this.playerDir.lengthSq() > 0)) {
+        this.isDashing = true;
+        this.dashTimeLeft = DASH_TIME;
+        this.dashCd = DASH_COOLDOWN;
+        const dashVec = this.playerDir.clone().scale(DASH_SPEED * 1.5);
+        this.player.setVelocity(dashVec.x, dashVec.y);
+        // UPDATED: Use emitParticleAt instead of explode
+        this.dashEmitter.emitParticleAt(this.player.x, this.player.y, 12);
+        if (ENABLE_SHAKE) this.cameras.main.shake(110, 0.0025);
+        if (ENABLE_ZOOMS) { this.cameras.main.zoomTo(1.04, 100); this.time.delayedCall(120, () => this.cameras.main.zoomTo(1.0, 140)); }
+      }
+
+      // Spawn problems with increasing intensity and decreasing lifespan
+      this.updateSpawns(time);
+
+      // Update problems, rings, and check solves
+      this.updateProblems(time);
+
+      // Handle collisions with processions (soft knockback)
+      for (const proc of this.processions) {
+        const dx = this.player.x - proc.x;
+        const dy = this.player.y - proc.y;
+        if (Math.abs(dy) < 30 && Math.abs(dx) < (W * 0.9)) {
+          // In the lane; apply a nudge
+          this.player.applyForce({ x: 0.0008 * Math.sign(dx), y: 0 });
+        }
+      }
+
+      // Update UI and HUD
+      this.updateHUD();
+      this.updateCompass();
+    }
+
+    updateInputDir() {
+      const up = this.keys.up.isDown || this.keys.up2.isDown;
+      const down = this.keys.down.isDown || this.keys.down2.isDown;
+      const left = this.keys.left.isDown || this.keys.left2.isDown;
+      const right = this.keys.right.isDown || this.keys.right2.isDown;
+
+      this.playerDir.set(0, 0);
+      if (up) this.playerDir.y -= 1;
+      if (down) this.playerDir.y += 1;
+      if (left) this.playerDir.x -= 1;
+      if (right) this.playerDir.x += 1;
+      if (this.playerDir.lengthSq() > 0) this.playerDir.normalize();
+    }
+
+    updateSpawns(time) {
+      // Adjust spawn rate based on elapsed time and tier
+      const t = (time - this.startTs) / 1000;
+      const target = Phaser.Math.Linear(MAX_SPAWN_MS, MIN_SPAWN_MS, Phaser.Math.Clamp(t / 120, 0, 1));
+      this.spawnMs = target * (1 - (this.tier - 1) * 0.08);
+
+      if (time - this.lastSpawnTs >= this.spawnMs) {
+        this.lastSpawnTs = time;
+        this.spawnProblem(time);
+      }
+    }
+
+    pickProblemType() {
+      // Weight by inverse lifespan so short-lived high-value are rarer
+      const weights = PROBLEMS.map(p => 1 / p.lifespan);
+      const sum = weights.reduce((a,b) => a + b, 0);
+      let r = Math.random() * sum;
+      for (let i = 0; i < PROBLEMS.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return PROBLEMS[i];
+      }
+      return PROBLEMS[0]; // Fixed: return first problem type as fallback
+    }
+
+    spawnProblem(time) {
+      const type = this.pickProblemType();
+      // Lifespan shrinks with tiers, but clamp
+      const life = Math.max(type.lifespan * (1 - (this.tier - 1) * 0.06), 900);
+
+      // Random position away from player
+      let x, y, tries = 0;
+      do {
+        x = Phaser.Math.Between(-W, W);
+        y = Phaser.Math.Between(-H, H);
+        tries++;
+      } while (Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y) < 160 && tries < 8);
+
+      // Visual base
+      const circle = this.add.image(x, y, 'problemBase');
+      circle.setTint(type.color);
+      circle.setDepth(3);
+      this.problemLayer.add(circle);
+
+      // Ring graphics
+      const ring = this.add.graphics();
+      ring.setDepth(4);
+      this.problemLayer.add(ring);
+
+      const p = {
+        x, y, birth: time, life,
+        circle, ring,
+        type, radius: 24,
+        solved: false
+      };
+      this.problems.push(p);
+    }
+
+    updateProblems(time) {
+      const px = this.player.x, py = this.player.y;
+
+      for (let i = this.problems.length - 1; i >= 0; i--) {
+        const p = this.problems[i];
+        const age = time - p.birth;
+        const left = Math.max(0, p.life - age);
+        const ratio = Phaser.Math.Clamp(left / p.life, 0, 1);
+
+        // Draw urgency ring
+        p.ring.clear();
+        const ringColor = Phaser.Display.Color.Interpolate.ColorWithColor(
+          Phaser.Display.Color.ValueToColor(0x77ff77), // safe
+          Phaser.Display.Color.ValueToColor(0xff4d4d), // urgent
+          100, 100 - Math.floor(ratio * 100)
+        );
+        const col = Phaser.Display.Color.GetColor(ringColor.r, ringColor.g, ringColor.b);
+        p.ring.lineStyle(6, col, 1);
+        p.ring.beginPath();
+        p.ring.arc(p.x, p.y, p.radius + 10, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2);
+        p.ring.strokePath();
+
+        // Pulse scale as it gets urgent
+        const scl = 1 + (1 - ratio) * 0.15;
+        p.circle.setScale(scl, scl);
+
+        // Expire
+        if (age >= p.life) {
+          p.circle.destroy();
+          p.ring.destroy();
+          this.problems.splice(i, 1);
+          continue;
+        }
+
+        // Check solve
+        const d = Phaser.Math.Distance.Between(px, py, p.x, p.y);
+        if (d <= (p.radius + 26)) {
+          this.handleSolve(p, ratio);
+          p.circle.destroy();
+          p.ring.destroy();
+          this.problems.splice(i, 1);
+        }
+      }
+    }
+
+    handleSolve(p, ratioLeft) {
+      const now = this.time.now;
+
+      // Chain update
+      if (now - this.lastSolveTs <= CHAIN_WINDOW) {
+        this.chainMult = Math.min(5.0, this.chainMult + 0.25);
+      } else {
+        this.chainMult = 1.0;
+      }
+      this.lastSolveTs = now;
+
+      // Timely bonus if within last 20%
+      const timely = (ratioLeft <= TIMELY_THRESHOLD) ? 1.5 : 1.0;
+
+      // Score
+      const gained = Math.round(p.type.points * this.chainMult * timely);
+      this.score += gained;
+
+      // FX - UPDATED: Use emitParticleAt instead of explode
+      this.solveEmitter.emitParticleAt(p.x, p.y, 24);
+      if (ENABLE_SHAKE) this.cameras.main.shake(120, timely > 1 ? 0.004 : 0.002);
+      if (ENABLE_ZOOMS) {
+        const z = timely > 1 ? 1.07 : 1.04;
+        this.cameras.main.zoomTo(z, 120);
+        this.time.delayedCall(140, () => this.cameras.main.zoomTo(1.0, 180));
+      }
+      // Hit-pause micro-stutter
+      this.time.timeScale = 0.88;
+      this.time.delayedCall(60, () => (this.time.timeScale = 1));
+
+      // Floating score text
+      const t = this.add.text(p.x, p.y - 34, `+${gained}`, { fontSize: '20px', fontStyle: 'bold', color: '#fff' });
+      this.fxLayer.add(t);
+      this.tweens.add({ targets: t, y: p.y - 70, alpha: 0, duration: 600, onComplete: () => t.destroy() });
+    }
+
+    updateHUD() {
+      const hudScore = document.getElementById('score');
+      const hudChain = document.getElementById('chain');
+      const hudDash = document.getElementById('dash');
+      const hudTier = document.getElementById('tier');
+
+      if (hudScore) hudScore.textContent = this.score.toString();
+      if (hudChain) hudChain.textContent = `x${this.chainMult.toFixed(1)}`;
+      if (hudDash) hudDash.textContent = (this.dashCd <= 0) ? 'Ready' : `${Math.ceil(this.dashCd / 100)}%`;
+      if (hudTier) hudTier.textContent = this.tier.toString();
+    }
+
+    updateCompass() {
+      // Point to highest-value active problem
+      if (this.problems.length === 0) {
+        this.compass.setVisible(false);
+        return;
+      }
+      this.compass.setVisible(true);
+
+      let target = null, best = -Infinity;
+      for (const p of this.problems) {
+        const value = p.type.points; // could weigh by urgency
+        if (value > best) { best = value; target = p; }
+      }
+
+      if (!target) {
+        this.compass.setVisible(false);
+        return;
+      }
+
+      const cam = this.cameras.main;
+      const viewX = cam.scrollX;
+      const viewY = cam.scrollY;
+      const centerX = viewX + cam.width * 0.5;
+      const centerY = viewY + cam.height * 0.5;
+
+      const ang = Phaser.Math.Angle.Between(centerX, centerY, target.x, target.y);
+      const radius = Math.min(cam.width, cam.height) * 0.42;
+      const cx = cam.width * 0.5 + Math.cos(ang) * radius;
+      const cy = cam.height * 0.5 + Math.sin(ang) * radius;
+
+      this.compass.x = cx;
+      this.compass.y = cy;
+      this.compass.rotation = ang + Math.PI * 0.5;
+      this.compass.setAlpha(0.9);
+      this.compass.setScale(1.0);
+    }
+  }
+
+  const config = {
+    type: Phaser.AUTO,
+    width: W,
+    height: H,
+    parent: 'game',
+    backgroundColor: '#0b1b2b',
+    physics: {
+      default: 'matter',
+      matter: { gravity: { y: 0 }, enableSleeping: false }
+    },
+    scene: [MainScene]
+  };
+
+  new Phaser.Game(config);
+})();
+</script>
+</body>
+</html>

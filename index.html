@@ -1,0 +1,347 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Maveli The Problem Solver</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; overflow: hidden; background: #def7f7;
+    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    user-select: none;
+    touch-action: none; /* Prevent default touch behaviors */
+  }
+  #gameCanvas {
+    background: linear-gradient(to bottom, #a1dffb, #5cb3f2);
+    display: block;
+    margin: 0 auto;
+    border: 3px solid #31708e;
+    box-shadow: 0 0 15px rgba(0,0,0,0.3);
+  }
+  #scoreboard {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(49, 112, 142, 0.8);
+    color: #fff;
+    padding: 6px 15px;
+    border-radius: 12px;
+    font-weight: 700;
+    font-size: 20px;
+    box-shadow: 0 0 10px #214d67;
+    z-index: 100;
+  }
+</style>
+</head>
+<body>
+<div id="scoreboard">Score: 0 | Lives: 3</div>
+<canvas id="gameCanvas" width="800" height="600"></canvas>
+
+<script>
+// Maveli The Problem Solver
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const scoreboard = document.getElementById('scoreboard');
+
+const WIDTH = canvas.width;
+const HEIGHT = canvas.height;
+
+// King Maveli character
+const maveli = {
+  x: WIDTH / 2,
+  y: HEIGHT / 2,
+  size: 32,
+  speed: 4, // Pixels per 1/60th second
+  color: '#7f462c',
+  moveX: 0,
+  moveY: 0,
+};
+
+// Problems data and spawn logic
+const problemTypes = [
+  { name: 'Minor Dispute', color: '#ffcc00', points: 1, lifespan: 6000 },
+  { name: 'Food Shortage', color: '#ff6600', points: 3, lifespan: 4000 },
+  { name: 'Flood Crisis', color: '#0066cc', points: 5, lifespan: 2000 },
+];
+
+let problems = [];
+let score = 0;
+let lives = 3;
+let startTime = null;
+let lastTime = 0;
+let spawnInterval = 3000; // Initial spawn interval ms
+let lastSpawnTime = 0;
+
+// Controls state
+const keysDown = {};
+let touchX = null, touchY = null;
+
+// Load Maveli face emoji
+const maveliFace = new Image();
+maveliFace.src = 'https://twemoji.maxcdn.com/v/latest/svg/1f451.svg'; // Crown emoji
+
+// Utility function - distance between two points
+function dist(x1, y1, x2, y2) {
+  return Math.sqrt((x1 - x2) ** 2 + (y1 - y2) ** 2);
+}
+
+// Spawn new problem
+function spawnProblem() {
+  const now = performance.now();
+  const elapsedSec = ((now - startTime) || 0) / 1000;
+  spawnInterval = Math.max(800, 3000 - elapsedSec * 50);
+
+  if (now - lastSpawnTime < spawnInterval) return;
+
+  lastSpawnTime = now;
+
+  let totalWeight = 0;
+  problemTypes.forEach(pt => totalWeight += 1 / pt.lifespan);
+
+  let r = Math.random() * totalWeight;
+  let selectedType = problemTypes[0];
+  for (let pt of problemTypes) {
+    r -= 1 / pt.lifespan;
+    if (r <= 0) {
+      selectedType = pt;
+      break;
+    }
+  }
+
+  let x, y;
+  do {
+    x = 32 + Math.random() * (WIDTH - 64);
+    y = 32 + Math.random() * (HEIGHT - 64);
+  } while (dist(x, y, maveli.x, maveli.y) < 100);
+
+  problems.push({
+    x,
+    y,
+    type: selectedType,
+    spawnTime: now,
+    lifespan: selectedType.lifespan,
+    radius: 24,
+  });
+}
+
+// Update problems, remove expired ones
+function updateProblems(now) {
+  problems = problems.filter(p => {
+    if ((now - p.spawnTime) > p.lifespan) {
+      lives--;
+      updateScoreboard();
+      if (lives <= 0) {
+        gameOver = true;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 48px Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Game Over! Score: ' + score, WIDTH / 2, HEIGHT / 2);
+      }
+      return false;
+    }
+    return true;
+  });
+}
+
+// Update Maveli position
+function updateMaveli(delta) {
+  const speedPerMs = maveli.speed / 16.67; // Normalize to ~60fps
+  maveli.x += maveli.moveX * speedPerMs * delta;
+  maveli.y += maveli.moveY * speedPerMs * delta;
+
+  maveli.x = Math.min(WIDTH - maveli.size / 2, Math.max(maveli.size / 2, maveli.x));
+  maveli.y = Math.min(HEIGHT - maveli.size / 2, Math.max(maveli.size / 2, maveli.y));
+}
+
+// Check collisions
+function checkCollisions() {
+  for (let i = 0; i < problems.length; i++) {
+    const p = problems[i];
+    if (dist(maveli.x, maveli.y, p.x, p.y) < (maveli.size / 2 + p.radius)) {
+      score += p.type.points;
+      problems.splice(i, 1);
+      i--;
+      updateScoreboard();
+      // Particle effect
+      ctx.fillStyle = p.type.color;
+      for (let j = 0; j < 5; j++) {
+        ctx.beginPath();
+        ctx.arc(p.x + (Math.random() - 0.5) * 20, p.y + (Math.random() - 0.5) * 20, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+// Update scoreboard
+function updateScoreboard() {
+  scoreboard.textContent = `Score: ${score} | Lives: ${lives}`;
+}
+
+// Draw Maveli
+function drawMaveli() {
+  ctx.fillStyle = maveli.color;
+  ctx.beginPath();
+  ctx.arc(maveli.x, maveli.y, maveli.size / 2, 0, Math.PI * 2);
+  ctx.fill();
+  if (maveliFace.complete && maveliFace.naturalWidth) {
+    ctx.drawImage(maveliFace, maveli.x - 14, maveli.y - 20, 28, 28);
+  } else {
+    ctx.fillStyle = '#ffd700';
+    ctx.fillRect(maveli.x - 10, maveli.y - 20, 20, 10); // Fallback crown
+  }
+}
+
+// Draw a problem
+function drawProblem(p, now) {
+  const elapsed = now - p.spawnTime;
+  const ratio = Math.max(0, 1 - elapsed / p.lifespan);
+
+  ctx.fillStyle = p.type.color;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 18px Arial';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(p.type.points, p.x, p.y);
+
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius + 6, -Math.PI / 2, -Math.PI / 2 + ratio * 2 * Math.PI, false);
+  ctx.stroke();
+}
+
+// Clear canvas
+function clearCanvas() {
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+}
+
+// Game loop
+let gameOver = false;
+function gameLoop(timestamp) {
+  if (!startTime) startTime = timestamp;
+  const delta = Math.min(timestamp - lastTime, 100); // Cap at 100ms
+  lastTime = timestamp;
+
+  if (!gameOver) {
+    clearCanvas();
+    spawnProblem();
+    updateProblems(timestamp);
+    updateMaveli(delta);
+    checkCollisions();
+    drawMaveli();
+    problems.forEach(p => drawProblem(p, timestamp));
+    requestAnimationFrame(gameLoop);
+  }
+}
+
+// Keyboard controls
+window.addEventListener('keydown', e => {
+  keysDown[e.key] = true;
+  updateMovement();
+});
+
+window.addEventListener('keyup', e => {
+  delete keysDown[e.key];
+  updateMovement();
+});
+
+// Touch controls
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  touchX = e.touches[0].clientX - canvas.offsetLeft;
+  touchY = e.touches[0].clientY - canvas.offsetTop;
+});
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  touchX = e.touches[0].clientX - canvas.offsetLeft;
+  touchY = e.touches[0].clientY - canvas.offsetTop;
+  maveli.moveX = (touchX - maveli.x) / 50;
+  maveli.moveY = (touchY - maveli.y) / 50;
+  if (maveli.moveX !== 0 || maveli.moveY !== 0) {
+    const len = Math.sqrt(maveli.moveX ** 2 + maveli.moveY ** 2);
+    maveli.moveX /= len;
+    maveli.moveY /= len;
+  }
+});
+
+canvas.addEventListener('touchend', () => {
+  touchX = null;
+  touchY = null;
+  maveli.moveX = 0;
+  maveli.moveY = 0;
+});
+
+function updateMovement() {
+  if (touchX !== null && touchY !== null) return; // Prioritize touch
+  maveli.moveX = 0;
+  maveli.moveY = 0;
+  if (keysDown['ArrowUp'] || keysDown['w'] || keysDown['W']) maveli.moveY = -1;
+  if (keysDown['ArrowDown'] || keysDown['s'] || keysDown['S']) maveli.moveY = 1;
+  if (keysDown['ArrowLeft'] || keysDown['a'] || keysDown['A']) maveli.moveX = -1;
+  if (keysDown['ArrowRight'] || keysDown['d'] || keysDown['D']) maveli.moveX = 1;
+  if (maveli.moveX !== 0 && maveli.moveY !== 0) {
+    maveli.moveX *= Math.SQRT1_2;
+    maveli.moveY *= Math.SQRT1_2;
+  }
+}
+
+// Start game loop, handle image load/error
+maveliFace.onload = () => requestAnimationFrame(gameLoop);
+maveliFace.onerror = () => {
+  console.warn('Failed to load Maveli face, using fallback');
+  requestAnimationFrame(gameLoop);
+};
+</script>
+</body>
+</html>
